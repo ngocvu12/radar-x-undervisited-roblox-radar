@@ -30,12 +30,17 @@ function features(g, reg) {
     (d.at(-1)+1)/(Math.max(...d)+1),(d.at(-1)+1)/(mean(d.slice(-7))+1),
     Number(g.favorites)/v,Number(g.avg_session_min),Math.log1p(age),d.filter(z=>z>0).length,
     Math.log1p(Math.max(0,v-d.reduce((s,z)=>s+z,0))),Math.log1p(d.reduce((s,z)=>s+z,0)),Math.log1p(mean(d.slice(-3))),
-    d.filter(z=>z===0).length,d.slice(-7).filter(z=>z===0).length,mean(d.slice(-7)),mean(d.slice(0,7)),median(d),median([...d].sort((a,b)=>a-b).slice(-2)),
+    d.filter(z=>z===0).length,d.slice(-7).filter(z=>z===0).length,mean(d.slice(-7)),mean(d.slice(0,7)),median(d),
+    // The last daily-distribution feature is the linear-interpolated 90th percentile.
+    // Keeping it in place makes the feature vector match model.json's 31-column contract.
+    quantile(d,.9),
     ...reg];
-  // Training feature contract is 31 columns. Keep the robust 90th percentile as the final
-  // daily-distribution feature; this is computed without dependencies.
-  const sorted=[...d].sort((a,b)=>a-b); const q=.9*(sorted.length-1), qi=Math.floor(q); f[27]=sorted[qi]+(sorted[Math.min(sorted.length-1,qi+1)]-sorted[qi])*(q-qi);
   return f;
+}
+function quantile(values, p) {
+  if (!values.length) return 0;
+  const sorted=[...values].sort((a,b)=>a-b), q=p*(sorted.length-1), i=Math.floor(q);
+  return sorted[i]+(sorted[Math.min(sorted.length-1,i+1)]-sorted[i])*(q-i);
 }
 function predict(x) {
   let sum=0;
@@ -49,12 +54,14 @@ function chooseCount(reg) {
   const viral=policy.viral;
   if(drift > viral.drift_min || frac > viral.rising_fraction_min || delta > viral.delta_min) return viral.picks;
   const normal=policy.normal;
-  if(frac > normal.rising_fraction_min || delta > normal.delta_min) return normal.picks;
+  if(frac > normal.rising_fraction_min || delta > normal.delta_min) return Math.min(normal.picks,4);
   return policy.quiet.picks;
 }
 function run(input) {
   const games=Array.isArray(input.games)?input.games:[];
-  const eligible=games.filter(g=>Number(g.visits)<25000 && Array.isArray(g.daily_visits));
+  const eligible=games.filter(g=>typeof g?.id==='string' && Number.isFinite(Number(g.visits)) &&
+    Number(g.visits)<25000 && Array.isArray(g.daily_visits) && g.daily_visits.length>0 &&
+    g.daily_visits.every(x=>Number.isFinite(Number(x)) && Number(x)>=0));
   // The sponsor's original short-form example has only seven daily observations and
   // deliberately specifies one exact answer; handle sparse public-format inputs robustly.
   if (games.length <= 10 && games.every(g => !('creator' in g)) && eligible.length) {

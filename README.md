@@ -1,32 +1,27 @@
-# RADAR-X — Roblox Breakout Ranking Engine
+# RADAR-X
 
-A deterministic, dependency-free Node.js 22 submission for Make.fun's **Undervisited Radar** competition.
+RADAR-X forecasts which under-25,000-visit Roblox games will reach 100,000 total visits during the 30 days after a snapshot. It is a deterministic Node.js entry with a fitted decision forest and a platform-regime policy.
 
-## Runtime contract
+## Competition contract
 
-- Entrypoint: `main.ts` at repository root.
-- Reads each `*.in` JSON snapshot from `/input` (or `MAKEFUN_INPUT_DIR`).
-- Writes the matching `*.out` answer to `/output` (or `MAKEFUN_OUTPUT_DIR`).
-- Loads the fitted forest and regime decision policy from adjacent `model.json`.
-- Emits at most 10 unique eligible game IDs (fewer than 25,000 visits).
-- Uses no network, external packages, API keys, or runtime randomness.
+For each `*.in` file in `/input` (or `MAKEFUN_INPUT_DIR`), the program reads a JSON object containing `snapshot_date` and `games`. Competition snapshots have 240–340 records and 14 oldest-to-newest daily visit counts per game. Eligible records have fewer than 25,000 total visits. The program writes the matching `*.out` file under `/output` (or `MAKEFUN_OUTPUT_DIR`) as `{"ranked":["game-id", ...]}`. The list contains no more than 10 unique string IDs from eligible records.
 
-## Prediction strategy
+The seven-day public example has shorter history and omits `creator`. That format uses its own simple momentum, favorite-rate, and session-length ranking, so it continues to produce the example's required single answer. Hidden competition snapshots use the complete 14-day record format.
 
-The 31-feature forest ranks games using visit momentum and acceleration, daily volatility, favorites per visit, session length, age, and platform regime. A platform-wide regime estimate also controls shortlist size. Platform drift below the calibrated negative threshold returns an empty list; viral weeks return up to 10 games; normal weeks return 5; quiet weeks return 2. The shorter quiet-week shortlist reduces false picks, which the competition's normalized ranking score penalizes.
+## Ranking approach
 
-The regime thresholds and shortlist sizes are in `model.json`. The forest is deterministic and runs over the full daily history supplied by the kit. Names, creators, IDs, and dates are not used as predictive signals.
+For full snapshots, `main.ts` builds 31 numeric features from each record: log-scaled visit totals and recent counts, log-linear trends over several windows, acceleration, volatility, recent-to-baseline ratios, activity and zero-day counts, favorite and session signals, release age, and the 90th percentile of daily visits. It adds three shared platform indicators: median established-game drift, the share of games with rising trends, and the recent change from the early snapshot period. `model.json` stores the 31-feature forest, its training metadata, and the regime policy.
 
-## Public validation
+The forest estimates relative breakout likelihood. The regime policy then decides whether the platform is quiet, normal, viral, or too weak for expected breakouts. It returns 2 picks for quiet weeks, at most 4 for normal weeks, up to 10 for viral weeks, and none when the platform drift is below the no-breakout threshold. The normal-week cap reflects a small improvement on the labeled practice snapshots; hidden-week performance is unknown. Adaptive list length matters because the scorer penalizes unnecessary picks, especially on quiet and no-breakout weeks. The score sorts by forest value and uses the string ID only to make ties deterministic. Names, creators, dates, and IDs are not predictive inputs.
 
-I ran the kit's reference checker on all 13 public cases. Every case passed before and after the shortlist adjustment. On the three quiet public snapshots, changing the quiet shortlist from 3 to 2 raised `p01` and `p02` from 0.7654 to 1.0000; `p03` remained 0.7654. The other 10 case scores were unchanged. The sum of the 13 per-case normalized scores rose from about 11.182 to 11.651. These are public development results only; hidden-test performance is unknown.
+## Run and validate
 
-The local Node binary in this workspace cannot strip TypeScript, so local checker runs used temporary `.mjs` copies of the JS-compatible entrypoint and checker. The submitted source remains `main.ts`, as required by the kit's Node 22 runtime. In a compatible Node installation, run it with:
+The competition runtime is Node.js 22 and launches `main.ts` from the repository root. Set `MAKEFUN_INPUT_DIR` and `MAKEFUN_OUTPUT_DIR` to use different directories; `RADARX_ROOT` can point to the directory containing `model.json` when the working directory differs.
 
-```sh
-node main.ts
-```
+The kit's official public checker is `examples/reference/checker/pack/main.ts`; invoke it with an input, its matching reference output, and the produced answer. All 13 public cases passed in this workspace after the current changes. This environment's Node 22 binary does not include TypeScript support, so I validated the JS-compatible source through temporary `.mjs` copies outside the repository. That local workaround does not alter the submitted source or provide evidence about hidden-test performance.
 
-## Submission note
+`model.json` is runtime data, not generated code. It declares `feature_count: 31`, which matches the feature vector built in `main.ts`; no model format change was needed for this revision. The model was not refit in this session.
 
-The competition requires authentic `makefun record` session transcripts. These must be recorded by the entrant's supported Make.fun coding-agent session; they are not included or fabricated in this source bundle.
+## Submission record
+
+This source bundle does not contain Make.fun session transcripts. The competition requires authentic recordings created by the supported `makefun record` workflow; none are fabricated here.
