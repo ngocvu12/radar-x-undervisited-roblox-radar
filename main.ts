@@ -44,11 +44,13 @@ function predict(x) {
 }
 function chooseCount(reg) {
   const [drift,frac,delta]=reg;
-  if(drift < -0.0015 && delta < -0.08) return 0;
-  if(drift < -0.0015) return 0;
-  if(drift > 0.025 || frac > 0.55 || delta > 0.12) return 10;
-  if(frac > 0.17 || delta > -0.012) return 5;
-  return 3;
+  const policy=model.regime_policy;
+  if(drift < policy.no_breakout_drift_max) return 0;
+  const viral=policy.viral;
+  if(drift > viral.drift_min || frac > viral.rising_fraction_min || delta > viral.delta_min) return viral.picks;
+  const normal=policy.normal;
+  if(frac > normal.rising_fraction_min || delta > normal.delta_min) return normal.picks;
+  return policy.quiet.picks;
 }
 function run(input) {
   const games=Array.isArray(input.games)?input.games:[];
